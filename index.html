@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>登山記錄</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
     <style>
         @font-face {
             font-family: 'Iansui';
@@ -614,29 +613,45 @@
 </div>
 
 <script>
-(function() {
-    const HASH = '8b9a3e2f1c4d5a6b7e8f9a0b1c2d3e4f'; // placeholder, replaced below
-    const PW = '58345834';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyN71bui3fIFBckDEpWqMijS0f-p6rR1YwmnL1o05-zuq28ztVwU9tVqEax-jO6jF9mPA/exec';
+let wishlistRows = [];
 
-    // Check session storage so user doesn't re-enter on refresh
-    if (sessionStorage.getItem('hlg_auth') === PW) {
+async function loadAll(pw, silent) {
+    const err = document.getElementById('pw-error');
+    const btn = document.getElementById('pw-btn');
+    btn.disabled = true;
+    if (!silent) err.textContent = '驗證中…';
+    try {
+        const res  = await fetch(API_URL + '?action=data&pw=' + encodeURIComponent(pw));
+        const data = await res.json();
+        if (!data.ok) throw new Error('auth');
+        sessionStorage.setItem('hlg_pw', pw);
         document.getElementById('pw-overlay').style.display = 'none';
-    }
-
-    window.checkPassword = function() {
-        const val = document.getElementById('pw-input').value;
-        if (val === PW) {
-            sessionStorage.setItem('hlg_auth', PW);
-            document.getElementById('pw-overlay').style.display = 'none';
-        } else {
-            const err = document.getElementById('pw-error');
-            err.textContent = '密碼錯誤，請再試一次';
+        err.textContent = '';
+        wishlistRows = data.wishlist || [];
+        handleMainData({ data: data.main });
+    } catch (e) {
+        sessionStorage.removeItem('hlg_pw');
+        document.getElementById('pw-overlay').style.display = 'flex';
+        if (!silent) {
+            err.textContent = (e.message === 'auth') ? '密碼錯誤，請再試一次' : '連線失敗，請稍後再試';
             document.getElementById('pw-input').value = '';
-            document.getElementById('pw-input').focus();
             setTimeout(() => { err.textContent = ''; }, 3000);
         }
-    };
-})();
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function checkPassword() {
+    const val = document.getElementById('pw-input').value;
+    if (val) loadAll(val, false);
+}
+
+window.addEventListener('load', () => {
+    const saved = sessionStorage.getItem('hlg_pw');
+    if (saved) loadAll(saved, true);
+});
 </script>
 
 <!-- Sticky search -->
@@ -720,11 +735,7 @@
         </div>
     </div>
 </div>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
 <script>
-const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRssVI_ETyZAWp_ZzR6NSQr49bPhLajgVl83G1PWP2Ytb7axuYZQEtNf9NgpfJijFRQfdauQnulc0fS/pub?output=csv';
-const wishlistUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRssVI_ETyZAWp_ZzR6NSQr49bPhLajgVl83G1PWP2Ytb7axuYZQEtNf9NgpfJijFRQfdauQnulc0fS/pub?output=csv&gid=1520679199';
 
 let allProcessedData = [];
 let currentYear = '全部';
@@ -781,11 +792,7 @@ function buildStripGradient(colors) {
 
 const getIdx = (k) => colMap[k] !== undefined ? colMap[k] : colMap[Object.keys(colMap).find(x => x && x.includes(k))];
 
-Papa.parse(csvUrl, {
-    download: true,
-    header: false,
-    skipEmptyLines: true,
-    complete(results) {
+function handleMainData(results) {
         if (!results.data.length) return;
         results.data[0].forEach((col, i) => { if (col) colMap[col.trim()] = i; });
         const dateIdx  = getIdx('日期');
@@ -820,8 +827,7 @@ Papa.parse(csvUrl, {
         applyFilters();
         updateTotalCount(allProcessedData.length);
         loadWishlist();
-    }
-});
+}
 
 function renderData(data) {
     const container = document.getElementById('record-container');
@@ -1161,15 +1167,8 @@ function toggleView() {
 }
 
 function loadWishlist() {
-    Papa.parse(wishlistUrl, {
-        download: true,
-        header: false,
-        skipEmptyLines: true,
-        complete(results) {
-            const items = results.data.filter(row => row[0] && row[0].trim());
-            renderWishlist(items);
-        }
-    });
+    const items = wishlistRows.filter(row => row[0] && row[0].trim());
+    renderWishlist(items);
 }
 
 function renderWishlist(items) {
