@@ -613,39 +613,66 @@
 </div>
 
 <script>
-const API_URL = 'https://script.google.com/macros/s/AKfycbyN71bui3fIFBckDEpWqMijS0f-p6rR1YwmnL1o05-zuq28ztVwU9tVqEax-jO6jF9mPA/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycby3mkA4y3f0xqAm2PuaneMKIRNuxGLkD45d4KHIP7t6hU_0VqmvaJQLaZ80j087yHiisQ/exec';
+const EXPECTED_API_VERSION = 'hiking-20261201-2';
 let wishlistRows = [];
 
-async function loadAll(pw, silent) {
+async function loadAll(pw, silent = false) {
     const err = document.getElementById('pw-error');
     const btn = document.getElementById('pw-btn');
+    const overlay = document.getElementById('pw-overlay');
     btn.disabled = true;
-    if (!silent) err.textContent = '驗證中…';
+    err.textContent = '驗證中…';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     try {
-        const res  = await fetch(API_URL + '?action=data&pw=' + encodeURIComponent(pw));
-        const data = await res.json();
-        if (!data.ok) throw new Error('auth');
-        sessionStorage.setItem('hlg_pw', pw);
-        document.getElementById('pw-overlay').style.display = 'none';
-        err.textContent = '';
-        wishlistRows = data.wishlist || [];
+        // 加入時間戳，避免舊的驗證回應被快取。
+        const url = API_URL + '?action=data&pw=' + encodeURIComponent(pw) + '&_=' + Date.now();
+        const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        if (!res.ok) throw new Error('HTTP_' + res.status);
+        let data;
+        try { data = await res.json(); }
+        catch (_) { throw new Error('NOT_JSON'); }
+        if (!data || data.version !== EXPECTED_API_VERSION) {
+            throw new Error('OLD_DEPLOYMENT');
+        }
+        if (!data.ok) {
+            if (data.code === 'INVALID_PASSWORD') throw new Error('INVALID_PASSWORD');
+            throw new Error(data.message || '後端讀取資料失敗');
+        }
+        if (!Array.isArray(data.main)) throw new Error('資料格式異常');
+        wishlistRows = Array.isArray(data.wishlist) ? data.wishlist : [];
         handleMainData({ data: data.main });
+        sessionStorage.setItem('hlg_pw', pw);
+        overlay.style.display = 'none';
+        err.textContent = '';
     } catch (e) {
         sessionStorage.removeItem('hlg_pw');
-        document.getElementById('pw-overlay').style.display = 'flex';
-        if (!silent) {
-            err.textContent = (e.message === 'auth') ? '密碼錯誤，請再試一次' : '連線失敗，請稍後再試';
-            document.getElementById('pw-input').value = '';
-            setTimeout(() => { err.textContent = ''; }, 3000);
-        }
+        overlay.style.display = 'flex';
+        const messages = {
+            OLD_DEPLOYMENT: '目前連到舊版 Apps Script。請確認部署網址及新增版本。',
+            INVALID_PASSWORD: '密碼錯誤，請重新輸入。',
+            NOT_JSON: 'API 未回傳 JSON，請檢查部署權限或網址。',
+            AbortError: '連線逾時，請稍後重試。'
+        };
+        err.textContent = messages[e.message] || messages[e.name] ||
+            (e.message.startsWith('HTTP_') ? 'API 回應異常：' + e.message :
+             e instanceof TypeError ? '連線失敗，請檢查 API 網址與存取權限。' : e.message);
+        // 不自動清除錯誤訊息，方便辨識真正原因。
+        if (!silent) document.getElementById('pw-input').select();
     } finally {
+        clearTimeout(timer);
         btn.disabled = false;
     }
 }
 
 function checkPassword() {
     const val = document.getElementById('pw-input').value;
-    if (val) loadAll(val, false);
+    if (!val) {
+        document.getElementById('pw-error').textContent = '請輸入密碼';
+        return;
+    }
+    loadAll(val, false);
 }
 
 window.addEventListener('load', () => {
