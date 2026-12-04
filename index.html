@@ -1,12 +1,10 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-    <link rel="icon" type="image/png" sizes="512x512" href="icon.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-    <meta name="apple-mobile-web-app-title" content="登山記錄">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>登山記錄</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
     <style>
         @font-face {
             font-family: 'Iansui';
@@ -49,70 +47,6 @@
         * { box-sizing: border-box; margin: 0; padding: 0; }
 
         html { font-size: 16px; }
-
-        /* ── Password overlay ── */
-        #pw-overlay {
-            position: fixed;
-            inset: 0;
-            background: var(--bg);
-            z-index: 999;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 20px;
-            padding: 32px;
-        }
-
-        #pw-overlay h2 {
-            font-size: 1.4rem;
-            color: var(--text-primary);
-            letter-spacing: -0.01em;
-        }
-
-        #pw-overlay p {
-            font-size: 0.9rem;
-            color: var(--text-muted);
-        }
-
-        #pw-input {
-            width: 100%;
-            max-width: 280px;
-            padding: 12px 16px;
-            border: 1.5px solid var(--border);
-            border-radius: 10px;
-            background: var(--surface);
-            font-family: inherit;
-            font-size: 1.1rem;
-            color: var(--text-primary);
-            text-align: center;
-            letter-spacing: 0.2em;
-            outline: none;
-            transition: border-color 0.2s;
-        }
-        #pw-input:focus { border-color: var(--accent); }
-
-        #pw-btn {
-            width: 100%;
-            max-width: 280px;
-            padding: 12px;
-            background: var(--accent);
-            color: #0a0e0a;
-            border: none;
-            border-radius: 10px;
-            font-family: inherit;
-            font-size: 1rem;
-            font-weight: 700;
-            cursor: pointer;
-            transition: background 0.15s;
-        }
-        #pw-btn:hover { background: var(--accent-hover); }
-
-        #pw-error {
-            font-size: 0.85rem;
-            color: #f87171;
-            min-height: 20px;
-        }
 
         body {
             font-family: 'Iansui', 'Noto Sans TC', sans-serif;
@@ -605,85 +539,6 @@
 </head>
 <body>
 
-<!-- Password overlay -->
-<div id="pw-overlay">
-    <h2>🏔️ 登山記錄</h2>
-    <p>請輸入密碼以繼續</p>
-    <input type="password" id="pw-input" placeholder="••••••••" maxlength="20"
-        onkeydown="if(event.key==='Enter')checkPassword()">
-    <button id="pw-btn" onclick="checkPassword()">進入</button>
-    <span id="pw-error"></span>
-</div>
-
-<script>
-const API_URL = 'https://script.google.com/macros/s/AKfycby3mkA4y3f0xqAm2PuaneMKIRNuxGLkD45d4KHIP7t6hU_0VqmvaJQLaZ80j087yHiisQ/exec';
-const EXPECTED_API_VERSION = 'hiking-20261201-2';
-let wishlistRows = [];
-
-async function loadAll(pw, silent = false) {
-    const err = document.getElementById('pw-error');
-    const btn = document.getElementById('pw-btn');
-    const overlay = document.getElementById('pw-overlay');
-    btn.disabled = true;
-    err.textContent = '驗證中…';
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20000);
-    try {
-        // 加入時間戳，避免舊的驗證回應被快取。
-        const url = API_URL + '?action=data&pw=' + encodeURIComponent(pw) + '&_=' + Date.now();
-        const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
-        if (!res.ok) throw new Error('HTTP_' + res.status);
-        let data;
-        try { data = await res.json(); }
-        catch (_) { throw new Error('NOT_JSON'); }
-        if (!data || data.version !== EXPECTED_API_VERSION) {
-            throw new Error('OLD_DEPLOYMENT');
-        }
-        if (!data.ok) {
-            if (data.code === 'INVALID_PASSWORD') throw new Error('INVALID_PASSWORD');
-            throw new Error(data.message || '後端讀取資料失敗');
-        }
-        if (!Array.isArray(data.main)) throw new Error('資料格式異常');
-        wishlistRows = Array.isArray(data.wishlist) ? data.wishlist : [];
-        handleMainData({ data: data.main });
-        sessionStorage.setItem('hlg_pw', pw);
-        overlay.style.display = 'none';
-        err.textContent = '';
-    } catch (e) {
-        sessionStorage.removeItem('hlg_pw');
-        overlay.style.display = 'flex';
-        const messages = {
-            OLD_DEPLOYMENT: '目前連到舊版 Apps Script。請確認部署網址及新增版本。',
-            INVALID_PASSWORD: '密碼錯誤，請重新輸入。',
-            NOT_JSON: 'API 未回傳 JSON，請檢查部署權限或網址。',
-            AbortError: '連線逾時，請稍後重試。'
-        };
-        err.textContent = messages[e.message] || messages[e.name] ||
-            (e.message.startsWith('HTTP_') ? 'API 回應異常：' + e.message :
-             e instanceof TypeError ? '連線失敗，請檢查 API 網址與存取權限。' : e.message);
-        // 不自動清除錯誤訊息，方便辨識真正原因。
-        if (!silent) document.getElementById('pw-input').select();
-    } finally {
-        clearTimeout(timer);
-        btn.disabled = false;
-    }
-}
-
-function checkPassword() {
-    const val = document.getElementById('pw-input').value;
-    if (!val) {
-        document.getElementById('pw-error').textContent = '請輸入密碼';
-        return;
-    }
-    loadAll(val, false);
-}
-
-window.addEventListener('load', () => {
-    const saved = sessionStorage.getItem('hlg_pw');
-    if (saved) loadAll(saved, true);
-});
-</script>
-
 <!-- Sticky search -->
 <div id="sticky-bar">
     <div class="search-wrap">
@@ -765,7 +620,11 @@ window.addEventListener('load', () => {
         </div>
     </div>
 </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
 <script>
+const csvUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRssVI_ETyZAWp_ZzR6NSQr49bPhLajgVl83G1PWP2Ytb7axuYZQEtNf9NgpfJijFRQfdauQnulc0fS/pub?output=csv';
+const wishlistUrl = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRssVI_ETyZAWp_ZzR6NSQr49bPhLajgVl83G1PWP2Ytb7axuYZQEtNf9NgpfJijFRQfdauQnulc0fS/pub?output=csv&gid=1520679199';
 
 let allProcessedData = [];
 let currentYear = '全部';
@@ -822,7 +681,11 @@ function buildStripGradient(colors) {
 
 const getIdx = (k) => colMap[k] !== undefined ? colMap[k] : colMap[Object.keys(colMap).find(x => x && x.includes(k))];
 
-function handleMainData(results) {
+Papa.parse(csvUrl, {
+    download: true,
+    header: false,
+    skipEmptyLines: true,
+    complete(results) {
         if (!results.data.length) return;
         results.data[0].forEach((col, i) => { if (col) colMap[col.trim()] = i; });
         const dateIdx  = getIdx('日期');
@@ -857,7 +720,8 @@ function handleMainData(results) {
         applyFilters();
         updateTotalCount(allProcessedData.length);
         loadWishlist();
-}
+    }
+});
 
 function renderData(data) {
     const container = document.getElementById('record-container');
@@ -1197,8 +1061,15 @@ function toggleView() {
 }
 
 function loadWishlist() {
-    const items = wishlistRows.filter(row => row[0] && row[0].trim());
-    renderWishlist(items);
+    Papa.parse(wishlistUrl, {
+        download: true,
+        header: false,
+        skipEmptyLines: true,
+        complete(results) {
+            const items = results.data.filter(row => row[0] && row[0].trim());
+            renderWishlist(items);
+        }
+    });
 }
 
 function renderWishlist(items) {
